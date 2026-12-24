@@ -1,123 +1,136 @@
 # go-local-mcp
 
-A lightweight, low-footprint **Model Context Protocol (MCP)** server written in Go. This suite provides a set of essential utilities (web search, webpage extraction, document reading, and secure remote code compilation) to enhance local or cloud LLMs.
+[![CI](https://github.com/thekosmix/go-local-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/thekosmix/go-local-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/thekosmix/go-local-mcp)](https://github.com/thekosmix/go-local-mcp/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+A lightweight, **hardened desktop companion MCP (Model Context Protocol) server** written in Go — designed to pair with **[OlliteRT-WebUI](https://github.com/thekosmix/OlliteRT-WebUI)** and **[Pocket Runner](https://github.com/thekosmix/pocket-runner)** when you want your local LLM to safely read desktop documents inside allowed folders (and optionally bridge web lookup or Pocket Runner execution from your workstation).
+
+> **Which server do I need?**
+> - For on-device sandboxed code execution (`py`, `js`, `go`, `c`, `sql`, `jq`, `php`, `ruby`, `wasm`) + web search/fetch directly from your Android phone, connect **[OlliteRT-WebUI](https://github.com/thekosmix/OlliteRT-WebUI)** straight to **[Pocket Runner](https://github.com/thekosmix/pocket-runner)**.
+> - Add **`go-local-mcp`** on your laptop/desktop when you also want **sandboxed local document reading** (`read_local_document` locked to `ALLOWED_DIRS`) or a single desktop Streamable-HTTP MCP bridge.
 
 ---
 
-## What Does It Do?
+## Tools Exposed
 
-This MCP server exposes four tools that LLMs can invoke to interact with the web, local files, and compilers:
-
-1. **`search`**
-   * **Description:** Queries DuckDuckGo to fetch text summaries and search snippets.
-   * **Input:** `query` (string)
-
-2. **`read_local_document`**
-   * **Description:** Safely reads local files (text/markdown) and automatically truncates the output if it exceeds token safety limits.
-   * **Input:** `file_path` (string)
-
-3. **`fetch_url_content`**
-   * **Description:** Downloads web pages and parses out layout, styling, and scripts to extract raw readable body text.
-   * **Input:** `url` (string)
-
-4. **`code_compiler`**
-   * **Description:** Sends source code to a **[Pocket Runner](../pocket-runner)** Android/local sandboxed execution server (`/v1/run`) and returns the stdout/stderr, exit code, and timing.
-   * **Input:** `language` (e.g. `go`, `py`/`python`), `code` (string), optional `input` (stdin), optional `timeout_ms`.
-   * **Environment Variables:**
-     * `POCKET_RUNNER_URL` (default: `http://127.0.0.1:8090` — works directly with `adb forward tcp:8090 tcp:8090`, or set to `http://<phone-lan-ip>:8090` over Wi-Fi)
-     * `POCKET_RUNNER_TOKEN` (optional Bearer token copied from the Pocket Runner Android app when connecting over LAN)
+1. **`read_local_document`** *(always enabled, sandboxed)*
+   - Safely reads local text/markdown files **strictly inside `ALLOWED_DIRS`** (resolves symlinks, blocks `..` traversal, rejects binary files, and truncates safely at 15 KB to protect small-model context windows).
+   - **Input:** `file_path` (relative to the first allowed directory, or absolute path inside `ALLOWED_DIRS`).
+2. **`code_compiler`**
+   - Proxies source code (`py`, `js`, `go`, `c`, `sql`, `jq`, `php`, `ruby`) to a **[Pocket Runner](https://github.com/thekosmix/pocket-runner)** `/v1/run` server.
+   - **Input:** `language`, `code`, optional `input` / `stdin`, optional `timeout_ms`.
+3. **`search`** *(optional; disable with `DISABLE_WEB_TOOLS=1` when using Pocket Runner's search)*
+   - Queries DuckDuckGo HTML for quick text snippets.
+4. **`fetch_url_content`** *(optional; disable with `DISABLE_WEB_TOOLS=1`)*
+   - Fetches public `http`/`https` pages with a built-in **SSRF guard** (blocks localhost, RFC1918 LAN, link-local, CGNAT, and unsafe redirects) and extracts clean text.
 
 ---
 
-## How to Build and Setup
+## Security Defaults
 
-### Prerequisites
-* Go 1.20 or newer installed on the system.
+| Control | Behavior |
+| :--- | :--- |
+| **Loopback Bind by Default** | Listens on `127.0.0.1:8080` by default. Refuses to bind non-loopback addresses (e.g. `0.0.0.0`) unless `MCP_BEARER_TOKEN` is set (or explicitly overridden with `ALLOW_UNAUTH_LAN=1`). |
+| **Filesystem Sandbox** | `read_local_document` only accesses regular text files inside `ALLOWED_DIRS` (defaults to the current working directory if unset). Symlinks escaping `ALLOWED_DIRS` are blocked. |
+| **SSRF Protection** | `fetch_url_content` validates hostnames, resolved IPs before dialing, and redirect targets against private/loopback/link-local ranges. |
+| **Strict CORS** | Allows loopback browser origins (`localhost`, `127.0.0.1`, `[::1]`) by default; extend explicitly via `CORS_ORIGINS`. |
 
-### 1. Build the Suite
-Navigate to the `go-local-mcp` directory and build the multi-file Go package:
+---
+
+## Quick Start
+
+### Option A: Download a Prebuilt Binary
+Grab the binary for your OS from **[GitHub Releases](https://github.com/thekosmix/go-local-mcp/releases)**.
+
+### Option B: Build from Source
+Requires **Go 1.22+**:
 ```bash
-# install dependency
-go get github.com/modelcontextprotocol/go-sdk/mcp
-# setup environment
-go mod init go-local-mcp
-go mod tidy
-# Build the binary (disabling VCS stamping to prevent repository permission issues if building in sandboxed environments)
-go build -o go-local-mcp 
+git clone https://github.com/thekosmix/go-local-mcp.git
+cd go-local-mcp
+go test -v ./...
+go build -o go-local-mcp .
 ```
 
-### 2. Run Directly
-To test or run the server immediately in the foreground:
+### Run Locally
 ```bash
-# Run the built binary
+# Share only specific folders with your local LLM
+ALLOWED_DIRS="$HOME/Documents/notes:$HOME/git/my-project" \
+POCKET_RUNNER_URL="http://192.168.1.42:8090" \
+POCKET_RUNNER_TOKEN="<your-pocket-runner-token>" \
 ./go-local-mcp
-
-# Or run directly from source
-go run .
 ```
-The server will start listening for HTTP requests on port `:8080`.
+
+If you already connect `OlliteRT-WebUI` directly to Pocket Runner for web search/fetch, set `DISABLE_WEB_TOOLS=1` so `go-local-mcp` avoids registering duplicate web tools:
+```bash
+ALLOWED_DIRS="$HOME/Documents/notes" DISABLE_WEB_TOOLS=1 PORT=8088 ./go-local-mcp
+```
 
 ---
 
-## Running as a System Process (systemd)
+## Environment Variables
 
-To make sure the MCP server runs persistently in the background, starts automatically on system boot, and restarts if it crashes, you can configure it as a `systemd` service.
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `HOST` | `127.0.0.1` | Bind host (`127.0.0.1` recommended). |
+| `PORT` | `8080` | Listen port (or `host:port`). |
+| `ALLOWED_DIRS` | Current directory | Colon-separated (Unix) or semicolon-separated (Windows) list of directories readable by `read_local_document`. |
+| `MCP_BEARER_TOKEN` | *(empty)* | Required Bearer token for all HTTP requests (required when binding non-loopback unless `ALLOW_UNAUTH_LAN=1`). |
+| `CORS_ORIGINS` | Loopback only | Optional comma-separated extra allowed browser origins. |
+| `DISABLE_WEB_TOOLS` | `false` | Set to `1` to omit `search` and `fetch_url_content` when Pocket Runner already provides them. |
+| `POCKET_RUNNER_URL` | `http://127.0.0.1:8090` | Upstream Pocket Runner server URL for `code_compiler`. |
+| `POCKET_RUNNER_TOKEN` | *(empty)* | Optional Bearer token for Pocket Runner over LAN. |
 
-### 1. Create the Service File
-Create a new file `/etc/systemd/system/go-local-mcp.service` using `sudo` and your preferred text editor:
-```bash
-sudo nano /etc/systemd/system/go-local-mcp.service
+---
+
+## Connecting to `OlliteRT-WebUI`
+
+In **[OlliteRT-WebUI](https://github.com/thekosmix/OlliteRT-WebUI)** → **MCP → Import JSON**:
+```json
+{
+  "mcpServers": {
+    "desktop-docs": {
+      "transport": "http",
+      "url": "http://127.0.0.1:8088/mcp"
+    }
+  }
+}
 ```
 
-### 2. Populate Service Configuration
-Add the following content (make sure to replace `droidian` and path references with your actual system username and paths):
+---
+
+## Optional: Run as a Linux `systemd` User Service
+
+Create `~/.config/systemd/user/go-local-mcp.service` (no `sudo` required):
 ```ini
 [Unit]
-Description=Go Local MCP Server Suite
+Description=Go Local MCP Companion Server
 After=network.target
 
 [Service]
 Type=simple
-User=droidian
-WorkingDirectory=/home/droidian/git/go-local-mcp
-ExecStart=/home/droidian/git/go-local-mcp/go-local-mcp
-Restart=always
+WorkingDirectory=%h/Documents
+Environment=HOST=127.0.0.1
+Environment=PORT=8088
+Environment=ALLOWED_DIRS=%h/Documents
+Environment=DISABLE_WEB_TOOLS=1
+ExecStart=/usr/local/bin/go-local-mcp
+Restart=on-failure
 RestartSec=5
-StandardOutput=journal
-StandardError=journal
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 ```
 
-### 3. Start and Enable the Service
-Reload the systemd daemon, enable the service to launch on boot, and start it immediately:
+Enable and start:
 ```bash
-# Reload systemd configuration
-sudo systemctl daemon-reload
-
-# Enable auto-start on boot
-sudo systemctl enable go-local-mcp.service
-
-# Start the service
-sudo systemctl start go-local-mcp.service
+systemctl --user daemon-reload
+systemctl --user enable --now go-local-mcp.service
+journalctl --user -u go-local-mcp.service -f
 ```
 
-### 4. Manage the Service
-Use standard systemd commands to check status or restart:
-```bash
-# Check running status and port bindings
-sudo systemctl status go-local-mcp.service
+---
 
-# Restart the service (e.g., after modifying code)
-sudo systemctl restart go-local-mcp.service
+## License
 
-# Stop the service
-sudo systemctl stop go-local-mcp.service
-```
-
-### 5. View Logs
-View logs in real-time to debug request payloads and response times:
-```bash
-sudo journalctl -u go-local-mcp.service -f
-```
+[MIT](LICENSE)
