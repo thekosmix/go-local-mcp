@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -36,10 +37,10 @@ func main() {
 		Description: "Downloads a web page and strips out script, style, and HTML elements to extract raw readable text.",
 	}, HandleFetchURLExecution)
 
-	// Register Tool 4: Online Code Compiler and Executor
+	// Register Tool 4: Sandboxed On-Device Code Compiler (Pocket Runner)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "code_compiler",
-		Description: "Sends programming code to a hosted PHP compiler server to execute and return the stdout/stderr or compilation errors.",
+		Description: "Executes code (go, js, c, sql, jq, py/python, php, ruby) in a strictly sandboxed Pocket Runner server (no local file access, no network, hard timeout) and returns stdout/stderr or compilation errors.",
 	}, HandleCodeCompilerExecution)
 
 	httpHandler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -77,8 +78,15 @@ func main() {
 		}
 	})
 
-	log.Println("🚀 Low-footprint Unified Go MCP Suite active on port :8080")
-	if err := http.ListenAndServe("0.0.0.0:8080", globalCORS); err != nil {
+	port := strings.TrimSpace(os.Getenv("PORT"))
+	if port == "" {
+		port = "8080"
+	}
+	if !strings.Contains(port, ":") {
+		port = "0.0.0.0:" + port
+	}
+	log.Printf("🚀 Low-footprint Unified Go MCP Suite active on %s", port)
+	if err := http.ListenAndServe(port, globalCORS); err != nil {
 		log.Fatal(err)
 	}
 }

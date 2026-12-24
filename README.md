@@ -21,9 +21,11 @@ This MCP server exposes four tools that LLMs can invoke to interact with the web
    * **Input:** `url` (string)
 
 4. **`code_compiler`**
-   * **Description:** Sends source code to a remote PHP compiler backend, follows compilation and execution redirects, bypasses ngrok warnings, and returns the stdout/stderr result.
-   * **Input:** `language` (e.g. `py`, `cpp`, `c`, `pl`, `php`, `bash`, `awk`), `code` (string), and optional `input` (stdin).
-   * **Supported Languages:** `awk`, `bash`, `c`, `cpp`, `php`, `py` (Python), `pl` (Perl). It automatically normalizes full language names (e.g., `python` -> `py`, `perl` -> `pl`) to the correct backend identifiers.
+   * **Description:** Sends source code to a **[Pocket Runner](../pocket-runner)** Android/local sandboxed execution server (`/v1/run`) and returns the stdout/stderr, exit code, and timing.
+   * **Input:** `language` (e.g. `go`, `py`/`python`), `code` (string), optional `input` (stdin), optional `timeout_ms`.
+   * **Environment Variables:**
+     * `POCKET_RUNNER_URL` (default: `http://127.0.0.1:8090` — works directly with `adb forward tcp:8090 tcp:8090`, or set to `http://<phone-lan-ip>:8090` over Wi-Fi)
+     * `POCKET_RUNNER_TOKEN` (optional Bearer token copied from the Pocket Runner Android app when connecting over LAN)
 
 ---
 
